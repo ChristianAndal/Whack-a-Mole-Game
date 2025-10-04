@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Simple Whack‑a‑Mole</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #111827;
+      --hole: #1f2937;
+      --mole: #f59e0b;
+      --accent: #22d3ee;
+      --text: #e5e7eb;
+      --muted: #9ca3af;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, Ubuntu, Cantarell,
+      Noto Sans, "Helvetica Neue", Arial, "Apple Color Emoji", "Segoe UI Emoji";
+      background: linear-gradient(120deg, #0b1024, #141a34 60%, #0b1024);
+      color: var(--text);
+      min-height: 100svh; display: grid; place-items: center;
+    }
+    .wrap {
+      width: min(720px, 92vw);
+    }
+    header {
+      display: flex; align-items: center; gap: 16px; justify-content: space-between;
+      margin-bottom: 18px;
+    }
+    .card {
+      background: color-mix(in srgb, var(--panel) 92%, transparent);
+      border: 1px solid color-mix(in srgb, white 6%, transparent);
+      border-radius: 16px; padding: 16px 18px; box-shadow: 0 10px 30px rgba(0,0,0,.35);
+    }
+    h1 { margin: 0; font-size: clamp(18px, 3.5vw, 24px); letter-spacing: .3px; }
+
+    .stats { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+    .stat { background: #0b1229; border: 1px solid #1e263f; padding: 10px 12px; border-radius: 10px; }
+    .stat b { font-size: 18px; }
+
+    button {
+      border: none; background: var(--accent); color: #0b1024; font-weight: 700; letter-spacing: .3px;
+      padding: 10px 14px; border-radius: 10px; cursor: pointer; transition: transform .05s;
+    }
+    button:active { transform: translateY(1px) scale(.98); }
+
+    .grid.card { aspect-ratio: 1 / 1; padding: 14px; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      grid-template-rows: repeat(3, 1fr);
+      gap: 12px;
+    }
+    .hole {
+      position: relative; border-radius: 14px; background: radial-gradient(120% 120% at 50% 110%, #0b0f1e, var(--hole));
+      border: 1px solid #222c45; display: grid; place-items: center; overflow: hidden;
+    }
+    .mole {
+      width: 70%; max-width: 140px; aspect-ratio: 1/1; border-radius: 50%;
+      background: radial-gradient(circle at 35% 30%, #ffe29f, var(--mole) 60%);
+      border: 3px solid #6b4c05; box-shadow: 0 12px 18px rgba(0,0,0,.45);
+      display: grid; place-items: center; transform: translateY(120%);
+      transition: transform .18s ease-out;
+      user-select: none; touch-action: manipulation;
+    }
+    .mole.show { transform: translateY(0%); }
+    .mole:after { content: ""; width: 42%; aspect-ratio: 1/1; border-radius: 50%; background: rgba(255,255,255,.12); }
+
+    footer { margin-top: 12px; color: var(--muted); font-size: 14px; text-align: center; }
+    .kbd { padding: 2px 6px; border: 1px solid #3b425a; border-bottom-width: 3px; border-radius: 6px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+
+    /* Accessibility focus */
+    .hole:focus-visible, button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+    @media (max-width: 420px) {
+      .grid.card { gap: 10px; padding: 10px; }
+      .mole { border-width: 2px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="card" aria-live="polite">
+      <h1>Whack‑a‑Mole</h1>
+      <div class="stats">
+        <div class="stat">⏱️ Time: <b id="time">30</b>s</div>
+        <div class="stat">🎯 Score: <b id="score">0</b></div>
+        <div class="stat">🔥 Best: <b id="best">0</b></div>
+        <button id="startBtn" aria-label="Start game">Start</button>
+      </div>
+    </header>
+
+    <main class="grid card" role="grid" aria-label="Game board (3 by 3)">
+      <!-- 9 holes -->
+      <button class="hole" role="gridcell" aria-label="Hole 1"></button>
+      <button class="hole" role="gridcell" aria-label="Hole 2"></button>
+      <button class="hole" role="gridcell" aria-label="Hole 3"></button>
+      <button class="hole" role="gridcell" aria-label="Hole 4"></button>
+      <button class="hole" role="gridcell" aria-label="Hole 5"></button>
+      <button class="hole" role="gridcell" aria-label="Hole 6"></button>
+      <button class="hole" role="gridcell" aria-label="Hole 7"></button>
+      <button class="hole" role="gridcell" aria-label="Hole 8"></button>
+      <button class="hole" role="gridcell" aria-label="Hole 9"></button>
+    </main>
+
+    <footer>
+      Tip: Tap or click the mole. Use <span class="kbd">Space</span> to start/restart.
+    </footer>
+  </div>
+
+  <script>
+    const holes = Array.from(document.querySelectorAll('.hole'));
+    const timeEl = document.getElementById('time');
+    const scoreEl = document.getElementById('score');
+    const bestEl = document.getElementById('best');
+    const startBtn = document.getElementById('startBtn');
+
+    // Persistent best score
+    const BEST_KEY = 'wam-best';
+    bestEl.textContent = Number(localStorage.getItem(BEST_KEY) || 0);
+
+    // Create a mole element reused in whichever hole is active
+    const mole = document.createElement('div');
+    mole.className = 'mole';
+    mole.setAttribute('aria-label', 'Mole');
+    mole.setAttribute('role', 'button');
+    let currentHole = null;
+
+    let timeLeft = 30;
+    let score = 0;
+    let playing = false;
+    let tickTimer = null; // game timer
+    let moleTimer = null; // controls mole show/hide
+
+    function resetUI() {
+      timeEl.textContent = timeLeft;
+      scoreEl.textContent = score;
+    }
+
+    function rnd(min, max) { return Math.floor(Math.random() * (max - min + 1)) + min; }
+
+    function pickNewHole(prev) {
+      let idx;
+      do { idx = rnd(0, holes.length - 1); } while (holes[idx] === prev);
+      return holes[idx];
+    }
+
+    function showMole() {
+      // Move the mole into a new hole
+      const nextHole = pickNewHole(currentHole);
+      currentHole = nextHole;
+      nextHole.appendChild(mole);
+      requestAnimationFrame(() => mole.classList.add('show'));
+
+      // Hide after a random short duration, then schedule next appearance
+      const visibleMs = rnd(600, 1100);
+      clearTimeout(moleTimer);
+      moleTimer = setTimeout(() => {
+        mole.classList.remove('show');
+        // Brief delay before the next mole appears
+        moleTimer = setTimeout(() => {
+          if (playing) showMole();
+        }, rnd(220, 420));
+      }, visibleMs);
+    }
+
+    mole.addEventListener('pointerdown', (e) => {
+      if (!playing) return;
+      // Register a hit only once per appearance
+      if (!mole.classList.contains('show')) return;
+      score += 1;
+      scoreEl.textContent = score;
+      // Give a little squash feedback
+      mole.style.transform = 'translateY(8%) scale(0.94)';
+      setTimeout(() => { mole.style.transform = ''; }, 90);
+      // Immediately hide and spawn next sooner
+      mole.classList.remove('show');
+    }, { passive: true });
+
+    function startGame() {
+      if (playing) return; // avoid double starts
+      timeLeft = 30; score = 0; playing = true; resetUI();
+      startBtn.textContent = 'Playing…'; startBtn.disabled = true;
+
+      clearInterval(tickTimer); clearTimeout(moleTimer);
+      showMole();
+      tickTimer = setInterval(() => {
+        timeLeft -= 1; timeEl.textContent = timeLeft;
+        if (timeLeft <= 0) endGame();
+      }, 1000);
+    }
+
+    function endGame() {
+      playing = false;
+      clearInterval(tickTimer); clearTimeout(moleTimer);
+      mole.classList.remove('show');
+      startBtn.textContent = 'Restart'; startBtn.disabled = false;
+      const best = Number(localStorage.getItem(BEST_KEY) || 0);
+      if (score > best) {
+        localStorage.setItem(BEST_KEY, String(score));
+        bestEl.textContent = score;
+      }
+      // Focus the button for easier keyboard restart
+      startBtn.focus({ preventScroll: true });
+    }
+
+    // Wire controls
+    startBtn.addEventListener('click', startGame);
+    document.addEventListener('keydown', (e) => {
+      if (e.code === 'Space') { e.preventDefault(); startGame(); }
+    });
+
+    // Make each hole focusable for accessibility
+    holes.forEach((h) => h.tabIndex = 0);
+
+    // Start in idle state
+    resetUI();
+  </script>
+</body>
+</html>
